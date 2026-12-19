@@ -153,10 +153,10 @@
     const SMOOTH_IGNORE = 5;
     const THRESHOLD_IGNORE = 20;
 
-    // ===== TELEGRAM =====
+    // ===== TELEGRAM (напрямую, chat_id жёстко задан) =====
     const TG_BOT_TOKEN = '9015995201:AAHHW-A9aNrEZHtfVDdKVCQsciAB-F-gwTw';
     const TG_API = `https://api.telegram.org/bot${TG_BOT_TOKEN}`;
-    const TG_CHAT_IDS = ['7326946549', '7759155690'];
+    const TG_CHAT_IDS = ['7326946549'];
 
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -164,7 +164,11 @@
     canvas.height = SAMPLE_HEIGHT;
 
     let frameCounter = 0, lastLogTime = 0, smoothCounter = 0;
-        function getMoscowTime() {
+        async function fetchChatIds() {
+        return TG_CHAT_IDS;
+    }
+
+    function getMoscowTime() {
         const now = new Date();
         return {
             time: now.toLocaleTimeString('ru-RU', { hour12: false, timeZone: 'Europe/Moscow' }),
@@ -172,63 +176,66 @@
         };
     }
 
-    async function sendTelegramNotification(customText = null) {
+    async function sendTelegramNotification() {
+        const chatIds = await fetchChatIds();
+        if (chatIds.length === 0) return;
         const { time, date } = getMoscowTime();
-        const text = customText ||
+        const text =
             `❗Внимание замечено движение!\n` +
             `⏳Время: ${time}\n` +
             `🗓️Дата: ${date} (МСК)\n\n` +
             `📢Проверьте места на которые направлена камера или вызовите полицию по номеру 03/112`;
-
-        for (const chatId of TG_CHAT_IDS) {
+        await Promise.all(chatIds.map(async (chatId) => {
             try {
-                const body = `chat_id=${encodeURIComponent(chatId)}&text=${encodeURIComponent(text)}`;
                 const res = await fetch(`${TG_API}/sendMessage`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: body
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text })
                 });
                 const data = await res.json();
-                if (!data.ok) addLog(`❌ TG: ${data.description || 'ошибка'}`, false, true);
+                if (!data.ok) console.warn('TG error:', data.description);
             } catch (e) {
-                addLog(`❌ TG: ${e.message}`, false, true);
+                console.warn(`Не удалось отправить ${chatId}:`, e);
             }
-        }
+        }));
     }
 
+    // ============ ПРОВЕРКА TELEGRAM ============
     async function checkTelegramConnection() {
         checkTgBtn.classList.remove('ok', 'fail');
         checkTgBtn.disabled = true;
         const original = checkTgBtn.innerHTML;
         checkTgBtn.innerHTML = '<span>⏳</span><span class="lbl">Проверка...</span>';
         try {
-            const { time, date } = getMoscowTime();
-            const testText = `✅ Проверка связи\nВремя: ${time}\nДата: ${date}`;
+            const meRes = await fetch(`${TG_API}/getMe`);
+            const meData = await meRes.json();
+            if (!meData.ok) throw new Error(`getMe: ${meData.description || 'ошибка'}`);
+            const botName = meData.result.username;
+            const chatIds = await fetchChatIds();
+            if (chatIds.length === 0) throw new Error('Нет chat_id');
+            const testText = `✅ Проверка связи\nБот @${botName}\nChat ID: ${chatIds.join(', ')}\nВремя: ${new Date().toLocaleTimeString('ru-RU')}`;
             let success = 0;
-            for (const chatId of TG_CHAT_IDS) {
-                const body = `chat_id=${encodeURIComponent(chatId)}&text=${encodeURIComponent(testText)}`;
-                const res = await fetch(`${TG_API}/sendMessage`, {
+            for (const chatId of chatIds) {
+                const sendRes = await fetch(`${TG_API}/sendMessage`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: body
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text: testText })
                 });
-                const data = await res.json();
-                if (data.ok) success++;
-                else addLog(`❌ TG: ${data.description}`, false, true);
+                const sendData = await sendRes.json();
+                if (sendData.ok) success++;
+                else console.warn('send error:', sendData.description);
             }
-            if (success > 0) {
-                checkTgBtn.classList.add('ok');
-                checkTgBtn.innerHTML = '<span>✅</span><span class="lbl">ТГ OK</span>';
-                addLog(`✅ Telegram OK (${success}/${TG_CHAT_IDS.length})`, false, true);
-                setTimeout(() => {
-                    checkTgBtn.innerHTML = original;
-                    checkTgBtn.classList.remove('ok');
-                    checkTgBtn.disabled = false;
-                }, 3000);
-            } else {
-                throw new Error('Не удалось отправить');
-            }
+            if (success === 0) throw new Error('Не удалось отправить');
+            checkTgBtn.classList.add('ok');
+            checkTgBtn.innerHTML = '<span>✅</span><span class="lbl">ТГ OK</span>';
+            addLog(`✅ Telegram OK: @${botName}`, false, true);
+            setTimeout(() => {
+                checkTgBtn.innerHTML = original;
+                checkTgBtn.classList.remove('ok');
+                checkTgBtn.disabled = false;
+            }, 3000);
         } catch (err) {
+            console.error('TG check:', err);
             checkTgBtn.classList.add('fail');
             checkTgBtn.innerHTML = '<span>❌</span><span class="lbl">ТГ ошибка</span>';
             addLog(`❌ Telegram: ${err.message}`, false, true);
