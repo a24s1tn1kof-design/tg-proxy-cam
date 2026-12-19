@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Камера + лог движения</title>
+    <style>
+        * { box-sizing: border-box; font-family: system-ui, 'Segoe UI', Roboto, sans-serif; }
+        body { background: #0b0f1a; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 10px; }
+        .container { max-width: 900px; width: 100%; background: #141a26; border-radius: 28px; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05); }
+        .camera-section { background: #0b0f1a; border-radius: 20px; overflow: hidden; margin-bottom: 16px; position: relative; border: 1px solid #2a3440; }
+        .camera-header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #1e2633; color: #b0c4de; font-weight: 500; border-bottom: 1px solid #2e3a48; }
+        .camera-header .icon { font-size: 1.2rem; }
+        .camera-header .title { font-size: 0.95rem; text-transform: uppercase; opacity: 0.9; }
+        .camera-header .counter { margin-left: auto; background: #2a3440; padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; color: #f97316; font-weight: 600; }
+        .video-wrapper { position: relative; background: #000; aspect-ratio: 4/3; display: flex; justify-content: center; align-items: center; }
+        video { width: 100%; height: 100%; object-fit: cover; display: block; background: #0a0e14; transition: filter 0.3s ease; }
+        video.night-vision { filter: brightness(1.8) contrast(1.3) saturate(1.4) hue-rotate(25deg); }
+        .video-overlay { position: absolute; bottom: 10px; right: 10px; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); padding: 5px 12px; border-radius: 40px; font-size: 0.75rem; color: #ccc; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 5px; pointer-events: none; }
+        .video-overlay .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #4caf50; box-shadow: 0 0 8px #4caf50; }
+        .video-overlay .dot.inactive { background: #777; box-shadow: none; }
+        .activity-bar-container { position: absolute; left: 10px; top: 10px; bottom: 10px; width: 12px; background: rgba(0,0,0,0.5); border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.15); display: flex; flex-direction: column-reverse; }
+        .activity-bar-fill { width: 100%; height: 0%; background: linear-gradient(to top, #22c55e, #eab308, #ef4444); transition: height 0.15s ease; border-radius: 10px; }
+        .timer-badge { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); padding: 5px 12px; border-radius: 40px; font-size: 0.8rem; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.15); font-family: 'JetBrains Mono', monospace; display: flex; align-items: center; gap: 5px; }
+        .button-bar { margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+        .btn { padding: 8px 10px; border: none; border-radius: 10px; color: white; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; transition: background 0.2s, transform 0.1s; border: 1px solid rgba(255,255,255,0.1); white-space: nowrap; min-width: 0; flex: 0 0 auto; }
+        .btn:active { transform: scale(0.96); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-start { background: #2563eb; flex: 1 1 auto; }
+        .btn-start:hover:not(:disabled) { background: #1d4ed8; }
+        .btn-start.running { background: #b91c1c; }
+        .btn-start.running:hover:not(:disabled) { background: #991b1b; }
+        .btn-torch, .btn-night, .btn-clear, .btn-export, .btn-ignore { background: #1e2633; color: #b0c4de; }
+        .btn-torch:hover:not(:disabled), .btn-night:hover:not(:disabled), .btn-clear:hover:not(:disabled), .btn-export:hover:not(:disabled), .btn-ignore:hover:not(:disabled) { background: #2a3440; color: #fff; }
+        .btn-torch.active { background: #f59e0b; color: #0b0f1a; box-shadow: 0 0 16px rgba(245,158,11,0.5); }
+        .btn-night.active { background: #6366f1; color: #fff; box-shadow: 0 0 16px rgba(99,102,241,0.5); }
+        .btn-ignore.active { background: #10b981; color: #0b0f1a; box-shadow: 0 0 16px rgba(16,185,129,0.5); }
+        .log-section { background: #0f131c; border-radius: 20px; border: 1px solid #2a3440; overflow: hidden; }
+        .log-header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #1e2633; color: #b0c4de; font-weight: 500; border-bottom: 1px solid #2e3a48; }
+        .log-header .icon { font-size: 1.1rem; }
+        .log-header .title { font-size: 0.95rem; text-transform: uppercase; opacity: 0.9; }
+        .log-content { padding: 14px 16px; max-height: 220px; overflow-y: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: #cbd5e1; background: #0b0f1a; display: flex; flex-direction: column; gap: 5px; }
+        .log-entry { padding: 5px 10px; background: #1a212e; border-radius: 8px; border-left: 4px solid #3b82f6; color: #e2e8f0; animation: fadeIn 0.2s ease; word-break: break-word; display: flex; align-items: center; gap: 8px; }
+        .log-entry.motion { border-left-color: #f97316; background: #1e1a1a; color: #fed7aa; }
+        .log-entry .time { color: #94a3b8; font-size: 0.7rem; }
+        .log-entry.motion .time { color: #fbbf24; }
+        .log-entry .thumb { width: 42px; height: 32px; border-radius: 5px; object-fit: cover; border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0; }
+        .log-empty { color: #5f6c80; font-style: italic; padding: 5px 0; text-align: center; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+        .threshold-panel { margin-bottom: 12px; padding: 10px 14px; background: #0f131c; border-radius: 12px; border: 1px solid #2a3440; }
+        .threshold-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+        .threshold-row span { color: #b0c4de; font-size: 0.8rem; }
+        .threshold-row .value { color: #f97316; font-weight: 600; font-family: monospace; margin-left: auto; font-size: 0.85rem; }
+        input[type=range] { width: 100%; accent-color: #f97316; }
+        .notification { position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-120%); background: rgba(20,26,38,0.95); color: #fff; padding: 14px 24px; border-radius: 60px; box-shadow: 0 18px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(249,115,22,0.5); display: flex; align-items: center; gap: 12px; font-weight: 500; z-index: 9999; transition: transform 0.3s cubic-bezier(0.2,0.9,0.3,1.1); border-left: 5px solid #f97316; backdrop-filter: blur(8px); pointer-events: none; }
+        .notification.show { transform: translateX(-50%) translateY(0); }
+        .notification .emoji { font-size: 1.6rem; }
+        .notification .text { display: flex; flex-direction: column; }
+        .notification .main { font-size: 0.95rem; font-weight: 600; }
+        .notification .sub { font-size: 0.75rem; opacity: 0.8; margin-top: 2px; }
+        .notification .badge { background: #f97316; padding: 2px 7px; border-radius: 40px; font-size: 0.65rem; font-weight: 700; color: #0b0f1a; margin-left: auto; }
+        @media (max-width: 600px) {
+            .container { padding: 12px; border-radius: 18px; }
+            .btn { font-size: 0.72rem; padding: 7px 8px; gap: 0; }
+            .btn .lbl { display: none; }
+            .btn-start .lbl { display: inline; }
+            .activity-bar-container { width: 9px; left: 7px; top: 7px; bottom: 7px; }
+            .timer-badge { font-size: 0.65rem; padding: 4px 8px; top: 7px; right: 7px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="camera-section">
+        <div class="camera-header">
+            <span class="icon">📷</span>
+            <span class="title">Камера</span>
+            <span class="counter" id="motionCounter">Движений: 0</span>
+        </div>
+        <div class="video-wrapper">
+            <video id="video" autoplay muted playsinline></video>
+            <div class="activity-bar-container" title="Уровень движения"><div class="activity-bar-fill" id="activityFill"></div></div>
+            <div class="timer-badge"><span>⏱️</span><span id="timerText">00:00:00</span></div>
+            <div class="video-overlay"><span class="dot" id="statusDot"></span><span id="statusText">не активно</span></div>
+        </div>
+    </div>
+
+    <div class="button-bar">
+        <button class="btn btn-start" id="startBtn"><span>🎥</span><span class="lbl">Начать лог</span></button>
+        <button class="btn btn-ignore" id="ignoreBtn" title="Не реагировать на мелкие движения"><span>🛡️</span><span class="lbl">Не реагировать</span></button>
+        <button class="btn btn-torch" id="torchBtn" disabled title="Фонарик"><span>🔦</span><span class="lbl">Фонарик</span></button>
+        <button class="btn btn-night" id="nightBtn" title="Ночное видение"><span>🌙</span><span class="lbl">Ночь</span></button>
+        <button class="btn btn-clear" id="clearBtn" title="Очистить лог"><span>🗑️</span><span class="lbl">Очистить</span></button>
+        <button class="btn btn-export" id="exportBtn" title="Экспорт лога"><span>💾</span><span class="lbl">Экспорт</span></button>
+    </div>
+
+    <div class="threshold-panel">
+        <div class="threshold-row">
+            <span>🎯 Порог:</span>
+            <span class="value" id="thresholdValue">1.5%</span>
+        </div>
+        <input type="range" id="thresholdSlider" min="0.5" max="10" value="1.5" step="0.1">
+    </div>
+
+    <div class="log-section">
+        <div class="log-header"><span class="icon">📋</span><span class="title">Лог</span></div>
+        <div class="log-content" id="logContainer"><div class="log-empty">— нажмите «Начать лог» —</div></div>
+    </div>
+</div>
+
+<div class="notification" id="notification">
+    <span class="emoji">🚨</span>
+    <div class="text"><span class="main">Замечено движение</span><span class="sub">камера сфокусировалась на объекте</span></div>
+    <span class="badge">LIVE</span>
+</div>
+
+<script>
+(function() {
+    const video = document.getElementById('video');
+    const startBtn = document.getElementById('startBtn');
+    const torchBtn = document.getElementById('torchBtn');
+    const nightBtn = document.getElementById('nightBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const ignoreBtn = document.getElementById('ignoreBtn');
+    const logContainer = document.getElementById('logContainer');
+    const notification = document.getElementById('notification');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const timerText = document.getElementById('timerText');
+    const activityFill = document.getElementById('activityFill');
+    const thresholdSlider = document.getElementById('thresholdSlider');
+    const thresholdValue = document.getElementById('thresholdValue');
+    const motionCounter = document.getElementById('motionCounter');
+
+    let stream = null, videoTrack = null, isLogging = false;
+    let animationFrameId = null, lastFrameData = null, motionDetected = false;
+    let notificationTimer = null, lastNotificationTime = 0;
+    let torchOn = false, nightMode = false, ignoreMode = false;
+    let sessionStartTime = null, timerInterval = null;
+    let motionCount = 0;
+
+    const SAMPLE_WIDTH = 100, SAMPLE_HEIGHT = 75;
+    const PIXEL_THRESHOLD = 40;
+    const FRAME_SKIP = 2;
+    const LOG_COOLDOWN = 2000;
+    const NOTIFICATION_COOLDOWN = 4000;
+    const SMOOTH_IGNORE = 5;
+    const THRESHOLD_IGNORE = 20;
+
+    const TG_BOT_TOKEN = '9015995201:AAHHW-A9aNrEZHtfVDdKVCQsciAB-F-gwTw';
+    const TG_API = `https://api.telegram.org/bot${TG_BOT_TOKEN}`;
+
+    let cachedChatIds = [];
+    let lastChatIdsFetch = 0;
+    const CHAT_IDS_TTL = 30000;
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.width = SAMPLE_WIDTH;
+    canvas.height = SAMPLE_HEIGHT;
+
+    let frameCounter = 0, lastLogTime = 0, smoothCounter = 0;
+        async function fetchChatIds(force = false) {
+        const now = Date.now();
+        if (!force && now - lastChatIdsFetch < CHAT_IDS_TTL && cachedChatIds.length > 0) {
+            return cachedChatIds;
+        }
+        try {
+            const res = await fetch(`${TG_API}/getUpdates?limit=100&timeout=0`);
+            const data = await res.json();
+            if (!data.ok) return cachedChatIds;
+            const ids = new Set();
+            for (const upd of data.result) {
+                const msg = upd.message || upd.edited_message || upd.channel_post;
+                if (msg && msg.chat && msg.chat.id) ids.add(String(msg.chat.id));
+            }
+            cachedChatIds = Array.from(ids);
+            lastChatIdsFetch = now;
+            return cachedChatIds;
+        } catch (e) {
+            console.warn('getUpdates error:', e);
+            return cachedChatIds;
+        }
+    }
+
+    function getMoscowTime() {
+        const now = new Date();
+        return {
+            time: now.toLocaleTimeString('ru-RU', { hour12: false, timeZone: 'Europe/Moscow' }),
+            date: now.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })
+        };
+    }
+
+    async function sendTelegramNotification() {
+        const chatIds = await fetchChatIds();
+        if (chatIds.length === 0) {
+            console.warn('Нет chat_id — напиши боту /start');
+            return;
+        }
+        const { time, date } = getMoscowTime();
+        const text =
+            `❗Внимание замечено движение!\n` +
+            `⏳Время: ${time}\n` +
+            `🗓️Дата: ${date} (МСК)\n\n` +
+            `📢Проверьте места на которые направлена камера или вызовите полицию по номеру 03/112`;
+        await Promise.all(chatIds.map(async (chatId) => {
+            try {
+                await fetch(`${TG_API}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text })
+                });
+            } catch (e) {
+                console.warn(`Не удалось отправить ${chatId}:`, e);
+            }
+        }));
+    }
+
+    function playBeep() {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = 880;
+            osc.type = 'sine';
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+        } catch (e) {}
+    }
+
+    function vibrate() {
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    }
+
+    function startTimer() {
+        sessionStartTime = Date.now();
+        updateTimer();
+        timerInterval = setInterval(updateTimer, 1000);
+    }
+
+    function stopTimer() {
+        if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+        timerText.textContent = '00:00:00';
+    }
+
+    function updateTimer() {
+        if (!sessionStartTime) return;
+        const elapsed = Math.floor((Date.now() - sessionStartTime) / 1000);
+        const h = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+        const m = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+        const s = String(elapsed % 60).padStart(2, '0');
+        timerText.textContent = `${h}:${m}:${s}`;
+    }
+
+    function takeScreenshot() {
+        try {
+            const thumbCanvas = document.createElement('canvas');
+            thumbCanvas.width = 96; thumbCanvas.height = 72;
+            const tctx = thumbCanvas.getContext('2d');
+            tctx.drawImage(video, 0, 0, 96, 72);
+            return thumbCanvas.toDataURL('image/jpeg', 0.6);
+        } catch (e) { return null; }
+    }
+
+    function addLog(message, isMotion = false, force = false, thumb = null) {
+        const now = Date.now();
+        if (!force && now - lastLogTime < LOG_COOLDOWN) return;
+        lastLogTime = now;
+        const emptyEl = logContainer.querySelector('.log-empty');
+        if (emptyEl) emptyEl.remove();
+        const entry = document.createElement('div');
+        entry.className = 'log-entry' + (isMotion ? ' motion' : '');
+        if (thumb) {
+            const img = document.createElement('img');
+            img.className = 'thumb'; img.src = thumb;
+            entry.appendChild(img);
+        }
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'time';
+        timeSpan.textContent = `[${new Date().toLocaleTimeString('ru-RU', { hour12: false })}]`;
+        const textSpan = document.createElement('span');
+        textSpan.textContent = message;
+        entry.appendChild(timeSpan); entry.appendChild(textSpan);
+        logContainer.appendChild(entry);
+        logContainer.scrollTop = logContainer.scrollHeight;
+        while (logContainer.children.length > 100) logContainer.removeChild(logContainer.firstChild);
+    }
+
+    function clearLog() {
+        logContainer.innerHTML = '<div class="log-empty">— лог очищен —</div>';
+        lastLogTime = 0;
+    }
+    clearBtn.addEventListener('click', clearLog);
+
+    function exportLog() {
+        const entries = logContainer.querySelectorAll('.log-entry');
+        let text = '=== ЛОГ ДВИЖЕНИЙ ===\n';
+        text += `Дата: ${new Date().toLocaleString('ru-RU')}\n`;
+        text += `Движений: ${motionCount}\n\n`;
+        entries.forEach(e => {
+            const t = e.querySelector('.time')?.textContent || '';
+            const m = e.querySelector('span:last-child')?.textContent || '';
+            text += `${t} ${m}\n`;
+        });
+        const blob = new Blob([text], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `log_${Date.now()}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+    exportBtn.addEventListener('click', exportLog);
+
+    function showNotification() {
+        const now = Date.now();
+        if (now - lastNotificationTime < NOTIFICATION_COOLDOWN) return;
+        lastNotificationTime = now;
+        notification.classList.add('show');
+        if (notificationTimer) clearTimeout(notificationTimer);
+        notificationTimer = setTimeout(() => notification.classList.remove('show'), 3200);
+    }
+
+    function detectMotion() {
+        if (!video.videoWidth || !video.videoHeight) return { motion: false, diffPercent: 0 };
+        ctx.drawImage(video, 0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+        const imageData = ctx.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+        const data = imageData.data;
+        if (!lastFrameData) {
+            lastFrameData = new Uint8ClampedArray(data);
+            return { motion: false, diffPercent: 0 };
+        }
+        let diffPixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+            const rDiff = Math.abs(data[i] - lastFrameData[i]);
+            const gDiff = Math.abs(data[i + 1] - lastFrameData[i + 1]);
+            const bDiff = Math.abs(data[i + 2] - lastFrameData[i + 2]);
+            if (rDiff > PIXEL_THRESHOLD || gDiff > PIXEL_THRESHOLD || bDiff > PIXEL_THRESHOLD) diffPixels++;
+        }
+        lastFrameData = new Uint8ClampedArray(data);
+        const total = SAMPLE_WIDTH * SAMPLE_HEIGHT;
+        const diffPercent = (diffPixels / total) * 100;
+        const thresholdPercent = parseFloat(thresholdSlider.value);
+        return { motion: diffPercent >= thresholdPercent, diffPercent };
+    }
+
+    function processFrame() {
+        if (!isLogging) return;
+        frameCounter++;
+        if (frameCounter % FRAME_SKIP === 0) {
+            const { motion, diffPercent } = detectMotion();
+            const threshold = parseFloat(thresholdSlider.value);
+            const percent = Math.min(100, (diffPercent / threshold) * 100);
+            activityFill.style.height = percent + '%';
+
+            if (ignoreMode) {
+                const ignoreMotion = diffPercent >= THRESHOLD_IGNORE;
+                if (ignoreMotion) {
+                    smoothCounter++;
+                    if (smoothCounter >= SMOOTH_IGNORE && !motionDetected) {
+                        motionDetected = true;
+                        motionCount++;
+                        motionCounter.textContent = `Движений: ${motionCount}`;
+                        const thumb = takeScreenshot();
+                        addLog('🚨 Замечено движение (режим игнора)', true, true, thumb);
+                        showNotification();
+                        playBeep(); vibrate();
+                        sendTelegramNotification();
+                    }
+                } else {
+                    smoothCounter = Math.max(0, smoothCounter - 1);
+                    if (motionDetected && smoothCounter === 0) {
+                        motionDetected = false;
+                        addLog('✅ Движение прекратилось', false, true);
+                    }
+                }
+            } else {
+                if (motion && !motionDetected) {
+                    motionDetected = true;
+                    motionCount++;
+                    motionCounter.textContent = `Движений: ${motionCount}`;
+                    const thumb = takeScreenshot();
+                    addLog('🚨 Замечено движение', true, true, thumb);
+                    showNotification();
+                    playBeep(); vibrate();
+                    sendTelegramNotification();
+                } else if (!motion && motionDetected) {
+                    motionDetected = false;
+                    addLog('✅ Движение прекратилось', false, true);
+                }
+            }
+        }
+        animationFrameId = requestAnimationFrame(processFrame);
+    }
+
+    async function startCamera() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+                audio: false
+            });
+            videoTrack = stream.getVideoTracks()[0];
+            video.srcObject = stream;
+            await new Promise(resolve => { video.onloadedmetadata = () => { video.play(); resolve(); }; });
+            const caps = videoTrack.getCapabilities();
+            torchBtn.disabled = !caps.torch;
+            statusDot.classList.remove('inactive');
+            statusText.textContent = 'активно';
+            return true;
+        } catch (err) {
+            addLog(`❌ Ошибка камеры: ${err.message}`, false, true);
+            statusDot.classList.add('inactive');
+            statusText.textContent = 'ошибка';
+            return false;
+        }
+    }
+
+    async function toggleTorch() {
+        if (!videoTrack) return;
+        try {
+            torchOn = !torchOn;
+            await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+            torchBtn.classList.toggle('active', torchOn);
+            addLog(torchOn ? '🔦 Фонарик включён' : '🔦 Фонарик выключен', false, true);
+        } catch (err) { torchOn = false; torchBtn.classList.remove('active'); }
+    }
+    torchBtn.addEventListener('click', toggleTorch);
+
+    nightBtn.addEventListener('click', () => {
+        nightMode = !nightMode;
+        video.classList.toggle('night-vision', nightMode);
+        nightBtn.classList.toggle('active', nightMode);
+        addLog(nightMode ? '🌙 Ночное видение включено' : '☀️ Ночное видение выключено', false, true);
+    });
+
+    ignoreBtn.addEventListener('click', () => {
+        ignoreMode = !ignoreMode;
+        ignoreBtn.classList.toggle('active', ignoreMode);
+        smoothCounter = 0;
+        addLog(ignoreMode ? '🛡️ Режим «Не реагировать» включён' : '⚡ Режим высокой чувствительности включён', false, true);
+    });
+
+    function stopCamera() {
+        if (torchOn && videoTrack) {
+            videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+            torchOn = false; torchBtn.classList.remove('active');
+        }
+        if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+        videoTrack = null; video.srcObject = null;
+        statusDot.classList.add('inactive'); statusText.textContent = 'не активно';
+        torchBtn.disabled = true;
+    }
+
+    thresholdSlider.addEventListener('input', (e) => {
+        thresholdValue.textContent = `${parseFloat(e.target.value).toFixed(1)}%`;
+    });
+
+    startBtn.addEventListener('click', async () => {
+        if (isLogging) {
+            isLogging = false;
+            if (animationFrameId) { cancelAnimationFrame(animationFrameId); animationFrameId = null; }
+            stopCamera(); stopTimer();
+            startBtn.innerHTML = '<span>🎥</span><span class="lbl">Начать лог</span>';
+            startBtn.classList.remove('running');
+            addLog('⏹️ Логирование остановлено', false, true);
+            motionDetected = false; lastFrameData = null; frameCounter = 0; smoothCounter = 0;
+            activityFill.style.height = '0%';
+        } else {
+            startBtn.disabled = true;
+            startBtn.innerHTML = '<span>⏳</span><span class="lbl">Подключение...</span>';
+            const success = await startCamera();
+            startBtn.disabled = false;
+            if (success) {
+                isLogging = true; motionDetected = false; lastFrameData = null; frameCounter = 0; smoothCounter = 0;
+                lastNotificationTime = 0;
+                startBtn.innerHTML = '<span>⏹️</span><span class="lbl">Стоп</span>';
+                startBtn.classList.add('running');
+                startTimer();
+                addLog('🎬 Логирование запущено', false, true);
+                processFrame();
+            } else {
+                startBtn.innerHTML = '<span>🎥</span><span class="lbl">Начать лог</span>';
+            }
+        }
+    });
+
+    window.addEventListener('beforeunload', () => {
+        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        if (timerInterval) clearInterval(timerInterval);
+        if (stream) stream.getTracks().forEach(t => t.stop());
+    });
+})();
+</script>
+</body>
+</html>
