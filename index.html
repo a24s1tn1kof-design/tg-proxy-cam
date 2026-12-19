@@ -156,7 +156,7 @@
     // ===== TELEGRAM =====
     const TG_BOT_TOKEN = '9015995201:AAHHW-A9aNrEZHtfVDdKVCQsciAB-F-gwTw';
     const TG_API = `https://api.telegram.org/bot${TG_BOT_TOKEN}`;
-    const TG_CHAT_IDS = ['7326946549'];
+    const TG_CHAT_IDS = ['7326946549', '7759155690'];
 
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -189,16 +189,13 @@
                     body: body
                 });
                 const data = await res.json();
-                if (!data.ok) {
-                    addLog(`❌ TG: ${data.description || 'ошибка'}`, false, true);
-                }
+                if (!data.ok) addLog(`❌ TG: ${data.description || 'ошибка'}`, false, true);
             } catch (e) {
                 addLog(`❌ TG: ${e.message}`, false, true);
             }
         }
     }
 
-    // ============ ПРОВЕРКА TELEGRAM ============
     async function checkTelegramConnection() {
         checkTgBtn.classList.remove('ok', 'fail');
         checkTgBtn.disabled = true;
