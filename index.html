@@ -172,9 +172,9 @@
         };
     }
 
-    async function sendTelegramNotification(customText = null) {
+    async function sendTelegramNotification() {
         const { time, date } = getMoscowTime();
-        const text = customText ||
+        const text =
             `❗Внимание замечено движение!\n` +
             `⏳Время: ${time}\n` +
             `🗓️Дата: ${date} (МСК)\n\n` +
@@ -182,11 +182,10 @@
 
         for (const chatId of TG_CHAT_IDS) {
             try {
-                const body = `chat_id=${encodeURIComponent(chatId)}&text=${encodeURIComponent(text)}`;
                 const res = await fetch(`${TG_API}/sendMessage`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: body
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text })
                 });
                 const data = await res.json();
                 if (!data.ok) addLog(`❌ TG: ${data.description || 'ошибка'}`, false, true);
@@ -206,11 +205,10 @@
             const testText = `✅ Проверка связи\nВремя: ${time}\nДата: ${date}`;
             let success = 0;
             for (const chatId of TG_CHAT_IDS) {
-                const body = `chat_id=${encodeURIComponent(chatId)}&text=${encodeURIComponent(testText)}`;
                 const res = await fetch(`${TG_API}/sendMessage`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: body
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text: testText })
                 });
                 const data = await res.json();
                 if (data.ok) success++;
