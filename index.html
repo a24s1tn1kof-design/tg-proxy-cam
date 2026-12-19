@@ -54,6 +54,19 @@
         .threshold-row span { color: #b0c4de; font-size: 0.8rem; }
         .threshold-row .value { color: #f97316; font-weight: 600; font-family: monospace; margin-left: auto; font-size: 0.85rem; }
         input[type=range] { width: 100%; accent-color: #f97316; }
+        .schedule-panel { margin-bottom: 12px; padding: 10px 14px; background: #0f131c; border-radius: 12px; border: 1px solid #2a3440; }
+        .schedule-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+        .schedule-row span { color: #b0c4de; font-size: 0.85rem; }
+        .schedule-row .value { margin-left: auto; color: #f97316; font-weight: 600; font-size: 0.8rem; }
+        .schedule-times { display: flex; gap: 12px; flex-wrap: wrap; }
+        .schedule-times label { color: #b0c4de; font-size: 0.8rem; display: flex; align-items: center; gap: 6px; }
+        .schedule-times input[type=time] { background: #1a212e; border: 1px solid #2a3440; color: #e2e8f0; border-radius: 8px; padding: 4px 8px; font-family: monospace; }
+        .switch { position: relative; display: inline-block; width: 42px; height: 24px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #2a3440; transition: .3s; border-radius: 24px; }
+        .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: #94a3b8; transition: .3s; border-radius: 50%; }
+        .switch input:checked + .slider { background-color: #10b981; }
+        .switch input:checked + .slider:before { transform: translateX(18px); background-color: #fff; }
         .notification { position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-120%); background: rgba(20,26,38,0.95); color: #fff; padding: 14px 24px; border-radius: 60px; box-shadow: 0 18px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(249,115,22,0.5); display: flex; align-items: center; gap: 12px; font-weight: 500; z-index: 9999; transition: transform 0.3s cubic-bezier(0.2,0.9,0.3,1.1); border-left: 5px solid #f97316; backdrop-filter: blur(8px); pointer-events: none; }
         .notification.show { transform: translateX(-50%) translateY(0); }
         .notification .emoji { font-size: 1.6rem; }
@@ -106,6 +119,22 @@
         <input type="range" id="thresholdSlider" min="0.5" max="10" value="1.5" step="0.1">
     </div>
 
+    <div class="schedule-panel">
+        <div class="schedule-row">
+            <span>🕐 Дежурство:</span>
+            <label class="switch">
+                <input type="checkbox" id="scheduleEnabled">
+                <span class="slider"></span>
+            </label>
+            <span class="value" id="scheduleStatus">выкл</span>
+        </div>
+        <div class="schedule-times">
+            <label>С <input type="time" id="scheduleStart" value="22:00"></label>
+            <label>До <input type="time" id="scheduleEnd" value="06:00"></label>
+        </div>
+        <div style="color:#5f6c80; font-size:0.75rem; margin-top:6px;">Вне расписания камера работает, но уведомления не отправляются</div>
+    </div>
+
     <div class="log-section">
         <div class="log-header"><span class="icon">📋</span><span class="title">Лог</span></div>
         <div class="log-content" id="logContainer"><div class="log-empty">— нажмите «Начать лог» —</div></div>
@@ -137,6 +166,10 @@
     const thresholdSlider = document.getElementById('thresholdSlider');
     const thresholdValue = document.getElementById('thresholdValue');
     const motionCounter = document.getElementById('motionCounter');
+    const scheduleEnabled = document.getElementById('scheduleEnabled');
+    const scheduleStart = document.getElementById('scheduleStart');
+    const scheduleEnd = document.getElementById('scheduleEnd');
+    const scheduleStatus = document.getElementById('scheduleStatus');
 
     let stream = null, videoTrack = null, isLogging = false;
     let animationFrameId = null, lastFrameData = null, motionDetected = false;
@@ -153,7 +186,6 @@
     const SMOOTH_IGNORE = 5;
     const THRESHOLD_IGNORE = 20;
 
-    // ===== TELEGRAM =====
     const TG_BOT_TOKEN = '9015995201:AAHHW-A9aNrEZHtfVDdKVCQsciAB-F-gwTw';
     const TG_API = `https://api.telegram.org/bot${TG_BOT_TOKEN}`;
     const TG_CHAT_IDS = ['7326946549', '7759155690'];
@@ -164,7 +196,81 @@
     canvas.height = SAMPLE_HEIGHT;
 
     let frameCounter = 0, lastLogTime = 0, smoothCounter = 0;
-        function getMoscowTime() {
+        // ============ РАСПИСАНИЕ ============
+    function loadSchedule() {
+        try {
+            const s = JSON.parse(localStorage.getItem('schedule') || '{}');
+            if (typeof s.enabled === 'boolean') scheduleEnabled.checked = s.enabled;
+            if (s.start) scheduleStart.value = s.start;
+            if (s.end) scheduleEnd.value = s.end;
+        } catch (e) {}
+        updateScheduleStatus();
+    }
+
+    function saveSchedule() {
+        localStorage.setItem('schedule', JSON.stringify({
+            enabled: scheduleEnabled.checked,
+            start: scheduleStart.value,
+            end: scheduleEnd.value
+        }));
+        updateScheduleStatus();
+    }
+
+    function isWithinSchedule() {
+        if (!scheduleEnabled.checked) return true;
+        const now = new Date();
+        const cur = now.getHours() * 60 + now.getMinutes();
+        const [sh, sm] = scheduleStart.value.split(':').map(Number);
+        const [eh, em] = scheduleEnd.value.split(':').map(Number);
+        const start = sh * 60 + sm;
+        const end = eh * 60 + em;
+        if (start <= end) return cur >= start && cur < end;
+        return cur >= start || cur < end;
+    }
+
+    function updateScheduleStatus() {
+        if (!scheduleEnabled.checked) {
+            scheduleStatus.textContent = 'выкл';
+            scheduleStatus.style.color = '#5f6c80';
+        } else if (isWithinSchedule()) {
+            scheduleStatus.textContent = 'активно';
+            scheduleStatus.style.color = '#10b981';
+        } else {
+            scheduleStatus.textContent = 'вне расписания';
+            scheduleStatus.style.color = '#ef4444';
+        }
+    }
+
+    scheduleEnabled.addEventListener('change', saveSchedule);
+    scheduleStart.addEventListener('change', saveSchedule);
+    scheduleEnd.addEventListener('change', saveSchedule);
+    setInterval(updateScheduleStatus, 30000);
+    loadSchedule();
+
+    // ============ УСТРОЙСТВО ============
+    function getDeviceType() {
+        const ua = navigator.userAgent;
+        if (/iPhone/i.test(ua)) return 'iPhone';
+        if (/iPad/i.test(ua)) return 'Tablet';
+        if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? 'Android' : 'Tablet';
+        if (/Macintosh|Windows|Linux/i.test(ua)) return 'Computer';
+        return 'Устройство';
+    }
+
+    let cachedIP = null;
+    async function getIP() {
+        if (cachedIP) return cachedIP;
+        try {
+            const res = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' });
+            const data = await res.json();
+            cachedIP = data.ip || 'неизвестно';
+        } catch (e) {
+            cachedIP = 'неизвестно';
+        }
+        return cachedIP;
+    }
+
+    function getMoscowTime() {
         const now = new Date();
         return {
             time: now.toLocaleTimeString('ru-RU', { hour12: false, timeZone: 'Europe/Moscow' }),
@@ -173,11 +279,16 @@
     }
 
     async function sendTelegramNotification() {
+        if (!isWithinSchedule()) return;
         const { time, date } = getMoscowTime();
+        const device = getDeviceType();
+        const ip = await getIP();
         const text =
             `❗Внимание замечено движение!\n` +
             `⏳Время: ${time}\n` +
-            `🗓️Дата: ${date} (МСК)\n\n` +
+            `🗓️Дата: ${date} (МСК)\n` +
+            `💻Устройство: ${device}\n` +
+            `ℹ️IP-адрес: ${ip}\n\n` +
             `📢Проверьте места на которые направлена камера или вызовите полицию по номеру 03/112`;
 
         for (const chatId of TG_CHAT_IDS) {
@@ -202,7 +313,9 @@
         checkTgBtn.innerHTML = '<span>⏳</span><span class="lbl">Проверка...</span>';
         try {
             const { time, date } = getMoscowTime();
-            const testText = `✅ Проверка связи\nВремя: ${time}\nДата: ${date}`;
+            const device = getDeviceType();
+            const ip = await getIP();
+            const testText = `✅ Проверка связи\nВремя: ${time}\nДата: ${date}\n💻Устройство: ${device}\nℹ️IP-адрес: ${ip}`;
             let success = 0;
             for (const chatId of TG_CHAT_IDS) {
                 const res = await fetch(`${TG_API}/sendMessage`, {
