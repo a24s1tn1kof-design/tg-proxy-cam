@@ -172,28 +172,10 @@
         };
     }
 
-    // Делает скриншот с видео и возвращает Blob (JPEG)
-    function captureScreenshot() {
-        return new Promise((resolve) => {
-            try {
-                const c = document.createElement('canvas');
-                c.width = 640;
-                c.height = 480;
-                const cx = c.getContext('2d');
-                cx.drawImage(video, 0, 0, 640, 480);
-                c.toBlob((blob) => resolve(blob), 'image/jpeg', 0.7);
-            } catch (e) {
-                resolve(null);
-            }
-        });
-    }
-
-    async function sendTelegramPhoto() {
-        const blob = await captureScreenshot();
-        if (!blob) return;
-
+    // Текст (работает стабильно)
+    async function sendTelegramNotification() {
         const { time, date } = getMoscowTime();
-        const caption =
+        const text =
             `❗Внимание замечено движение!\n` +
             `⏳Время: ${time}\n` +
             `🗓️Дата: ${date} (МСК)\n\n` +
@@ -201,23 +183,55 @@
 
         for (const chatId of TG_CHAT_IDS) {
             try {
+                const res = await fetch(`${TG_API}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text })
+                });
+                const data = await res.json();
+                if (!data.ok) addLog(`❌ TG: ${data.description || 'ошибка'}`, false, true);
+            } catch (e) {
+                addLog(`❌ TG: ${e.message}`, false, true);
+            }
+        }
+    }
+
+    // Фото (опционально, может блокироваться CORS — включи, если работает)
+    function captureScreenshot() {
+        return new Promise((resolve) => {
+            try {
+                const c = document.createElement('canvas');
+                c.width = 640; c.height = 480;
+                const cx = c.getContext('2d');
+                cx.drawImage(video, 0, 0, 640, 480);
+                c.toBlob((blob) => resolve(blob), 'image/jpeg', 0.7);
+            } catch (e) { resolve(null); }
+        });
+    }
+
+    async function sendTelegramPhoto() {
+        const blob = await captureScreenshot();
+        if (!blob) return;
+        const { time, date } = getMoscowTime();
+        const caption =
+            `❗Внимание замечено движение!\n` +
+            `⏳Время: ${time}\n` +
+            `🗓️Дата: ${date} (МСК)\n\n` +
+            `📢Проверьте места на которые направлена камера или вызовите полицию по номеру 03/112`;
+        for (const chatId of TG_CHAT_IDS) {
+            try {
                 const form = new FormData();
                 form.append('chat_id', chatId);
                 form.append('caption', caption);
                 form.append('photo', blob, 'motion.jpg');
-
-                const res = await fetch(`${TG_API}/sendPhoto`, {
-                    method: 'POST',
-                    body: form
-                });
-                const data = await res.json();
-                if (!data.ok) addLog(`❌ TG фото: ${data.description || 'ошибка'}`, false, true);
+                await fetch(`${TG_API}/sendPhoto`, { method: 'POST', body: form });
             } catch (e) {
                 addLog(`❌ TG фото: ${e.message}`, false, true);
             }
         }
     }
 
+    // Проверка через JSON (стабильно)
     async function checkTelegramConnection() {
         checkTgBtn.classList.remove('ok', 'fail');
         checkTgBtn.disabled = true;
@@ -228,11 +242,10 @@
             const testText = `✅ Проверка связи\nВремя: ${time}\nДата: ${date}`;
             let success = 0;
             for (const chatId of TG_CHAT_IDS) {
-                const body = `chat_id=${encodeURIComponent(chatId)}&text=${encodeURIComponent(testText)}`;
                 const res = await fetch(`${TG_API}/sendMessage`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: body
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text: testText })
                 });
                 const data = await res.json();
                 if (data.ok) success++;
@@ -413,7 +426,7 @@
                         addLog('🚨 Замечено движение (режим игнора)', true, true, thumb);
                         showNotification();
                         playBeep(); vibrate();
-                        sendTelegramPhoto();
+                        sendTelegramNotification();
                     }
                 } else {
                     smoothCounter = Math.max(0, smoothCounter - 1);
@@ -431,7 +444,7 @@
                     addLog('🚨 Замечено движение', true, true, thumb);
                     showNotification();
                     playBeep(); vibrate();
-                    sendTelegramPhoto();
+                    sendTelegramNotification();
                 } else if (!motion && motionDetected) {
                     motionDetected = false;
                     addLog('✅ Движение прекратилось', false, true);
