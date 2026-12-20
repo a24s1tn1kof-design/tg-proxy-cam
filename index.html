@@ -186,6 +186,9 @@
     const SMOOTH_IGNORE = 5;
     const THRESHOLD_IGNORE = 20;
 
+    // ===== SIREN =====
+    const SIREN_DURATION = 3000; // 3 секунды
+
     const TG_BOT_TOKEN = '9015995201:AAHHW-A9aNrEZHtfVDdKVCQsciAB-F-gwTw';
     const TG_API = `https://api.telegram.org/bot${TG_BOT_TOKEN}`;
     const TG_CHAT_IDS = ['7326946549', '7759155690'];
@@ -278,6 +281,35 @@
         };
     }
 
+    // ============ SIREN 3 СЕК ============
+    function playSiren() {
+        try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'sawtooth';
+            const startTime = audioCtx.currentTime;
+            const endTime = startTime + SIREN_DURATION / 1000;
+            // Модуляция частоты: 600 → 1200 → 600 (сирена)
+            const lfo = audioCtx.createOscillator();
+            const lfoGain = audioCtx.createGain();
+            lfo.frequency.value = 1.2;
+            lfoGain.gain.value = 400;
+            lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+            osc.frequency.value = 800;
+            gain.gain.setValueAtTime(0.15, startTime);
+            gain.gain.setValueAtTime(0.15, endTime - 0.1);
+            gain.gain.exponentialRampToValueAtTime(0.001, endTime);
+            osc.start(startTime); lfo.start(startTime);
+            osc.stop(endTime); lfo.stop(endTime);
+        } catch (e) {}
+    }
+
+    function vibrate() {
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    }
+
     async function sendTelegramNotification() {
         if (!isWithinSchedule()) return;
         const { time, date } = getMoscowTime();
@@ -351,24 +383,6 @@
         }
     }
     checkTgBtn.addEventListener('click', checkTelegramConnection);
-
-    function playBeep() {
-        try {
-            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.connect(gain); gain.connect(audioCtx.destination);
-            osc.frequency.value = 880;
-            osc.type = 'sine';
-            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
-            osc.start(); osc.stop(audioCtx.currentTime + 0.15);
-        } catch (e) {}
-    }
-
-    function vibrate() {
-        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-    }
 
     function startTimer() {
         sessionStartTime = Date.now();
@@ -501,7 +515,7 @@
                         const thumb = takeScreenshot();
                         addLog('🚨 Замечено движение (режим игнора)', true, true, thumb);
                         showNotification();
-                        playBeep(); vibrate();
+                        playSiren(); vibrate();
                         sendTelegramNotification();
                     }
                 } else {
@@ -519,7 +533,7 @@
                     const thumb = takeScreenshot();
                     addLog('🚨 Замечено движение', true, true, thumb);
                     showNotification();
-                    playBeep(); vibrate();
+                    playSiren(); vibrate();
                     sendTelegramNotification();
                 } else if (!motion && motionDetected) {
                     motionDetected = false;
